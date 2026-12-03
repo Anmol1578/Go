@@ -1,0 +1,17 @@
+package main
+
+import "fmt"
+
+func main() {
+	i, j := 42, 2701
+
+	p := &i         // it point to i
+	fmt.Println(*p) // read i through the pointer
+	*p = 21         // set i thorugh the pointer
+	fmt.Println(i)  // see the new value of i
+
+	p = &j         // point to j
+	*p = *p / 37   // devide j through the pointer
+	fmt.Println(j) // see the new value of j
+
+}

@@ -1,0 +1,271 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+// 1. Goroutine
+func sayHello() {
+	fmt.Println("Hello from Goroutine")
+}
+
+// 2. WaitGroup
+func task(id int, wg *sync.WaitGroup) {
+	defer wg.Done()
+
+	fmt.Println("Task", id, "started")
+	time.Sleep(300 * time.Millisecond)
+	fmt.Println("Task", id, "completed")
+}
+
+// 3. Channel
+func sendData(ch chan string) {
+	ch <- "Hello through channel"
+}
+
+// 4. Worker function
+func worker(id int, jobs <-chan int, results chan<- int, wg *sync.WaitGroup) {
+	defer wg.Done()
+
+	for job := range jobs {
+		fmt.Println("Worker", id, "processing", job)
+		results <- job * 2
+	}
+}
+
+// 5. Mutex
+var counter int
+var mu sync.Mutex
+
+func increment(wg *sync.WaitGroup) {
+	defer wg.Done()
+
+	for i := 0; i < 1000; i++ {
+		mu.Lock()
+		counter++
+		mu.Unlock()
+	}
+}
+
+// 6. RWMutex
+var data int
+var rwmu sync.RWMutex
+
+func readData() {
+	rwmu.RLock()
+	fmt.Println("Read data:", data)
+	rwmu.RUnlock()
+}
+
+func writeData(value int) {
+	rwmu.Lock()
+	data = value
+	rwmu.Unlock()
+}
+
+// 7. Atomic operation
+var atomicCounter atomic.Int64
+
+func atomicIncrement(wg *sync.WaitGroup) {
+	defer wg.Done()
+	for i := 0; i < 1000; i++ {
+		atomicCounter.Add(1)
+	}
+}
+
+// 8. Context cancellation
+func contextTask(ctx context.Context, wg *sync.WaitGroup) {
+	defer wg.Done()
+
+	for {
+		select {
+		case <-ctx.Done():
+			fmt.Println("Context cancelled")
+			return
+		default:
+			fmt.Println("Context task running")
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+}
+
+// 9. Fan-out workers
+func fanOut(jobs <-chan int, results chan<- int, count int, wg *sync.WaitGroup) {
+	for i := 1; i <= count; i++ {
+		wg.Add(1)
+		go worker(i, jobs, results, wg)
+	}
+}
+
+// 10. Pipeline
+func generate(numbers ...int) <-chan int {
+	out := make(chan int)
+
+	go func() {
+		defer close(out)
+		for _, n := range numbers {
+			out <- n
+		}
+	}()
+
+	return out
+}
+
+func square(in <-chan int) <-chan int {
+	out := make(chan int)
+
+	go func() {
+		defer close(out)
+		for n := range in {
+			out <- n * n
+		}
+	}()
+
+	return out
+}
+
+func main() {
+
+	fmt.Println("===== GOROUTINE =====")
+
+	// 1. Goroutine
+	go sayHello()
+	time.Sleep(100 * time.Millisecond)
+
+	fmt.Println("\n===== WAITGROUP =====")
+
+	// 2. WaitGroup
+	var wg sync.WaitGroup
+
+	for i := 1; i <= 3; i++ {
+		wg.Add(1)
+		go task(i, &wg)
+	}
+
+	wg.Wait()
+
+	fmt.Println("\n===== CHANNEL =====")
+
+	// 3. Unbuffered channel
+	ch := make(chan string)
+
+	go sendData(ch)
+	fmt.Println(<-ch)
+
+	// 4. Buffered channel
+	buffered := make(chan int, 2)
+	buffered <- 100
+	buffered <- 200
+
+	fmt.Println(<-buffered)
+	fmt.Println(<-buffered)
+
+	fmt.Println("\n===== SELECT =====")
+
+	// 5. Select statement
+	ch1 := make(chan string)
+	ch2 := make(chan string)
+
+	go func() {
+		ch1 <- "First channel"
+	}()
+
+	go func() {
+		ch2 <- "Second channel"
+	}()
+
+	select {
+	case msg := <-ch1:
+		fmt.Println(msg)
+	case msg := <-ch2:
+		fmt.Println(msg)
+	}
+
+	fmt.Println("\n===== MUTEX =====")
+
+	// 6. Mutex
+	var counterWG sync.WaitGroup
+
+	for i := 0; i < 5; i++ {
+		counterWG.Add(1)
+		go increment(&counterWG)
+	}
+
+	counterWG.Wait()
+	fmt.Println("Counter:", counter)
+
+	fmt.Println("\n===== RWMUTEX =====")
+
+	// 7. RWMutex
+	writeData(500)
+	readData()
+
+	fmt.Println("\n===== ATOMIC =====")
+
+	// 8. Atomic operations
+	var atomicWG sync.WaitGroup
+
+	for i := 0; i < 5; i++ {
+		atomicWG.Add(1)
+		go atomicIncrement(&atomicWG)
+	}
+
+	atomicWG.Wait()
+	fmt.Println("Atomic Counter:", atomicCounter.Load())
+
+	fmt.Println("\n===== CONTEXT =====")
+
+	// 9. Context cancellation
+	ctx, cancel := context.WithCancel(context.Background())
+
+	var contextWG sync.WaitGroup
+	contextWG.Add(1)
+
+	go contextTask(ctx, &contextWG)
+
+	time.Sleep(250 * time.Millisecond)
+	cancel()
+	contextWG.Wait()
+
+	fmt.Println("\n===== WORKER POOL =====")
+
+	// 10. Worker pool and fan-out
+	jobs := make(chan int, 5)
+	results := make(chan int, 5)
+
+	var workerWG sync.WaitGroup
+
+	fanOut(jobs, results, 2, &workerWG)
+
+	for i := 1; i <= 5; i++ {
+		jobs <- i
+	}
+
+	close(jobs)
+
+	go func() {
+		workerWG.Wait()
+		close(results)
+	}()
+
+	// Fan-in: collect results from workers
+	for result := range results {
+		fmt.Println("Result:", result)
+	}
+
+	fmt.Println("\n===== PIPELINE =====")
+
+	// 11. Pipeline using channels
+	input := generate(1, 2, 3, 4, 5)
+	output := square(input)
+
+	for value := range output {
+		fmt.Println("Square:", value)
+	}
+
+	fmt.Println("\nProgram completed!")
+}
